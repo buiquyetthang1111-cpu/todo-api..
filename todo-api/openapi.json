@@ -1,0 +1,800 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Todo API",
+    "version": "1.0.0",
+    "description": "A RESTful API for managing a Todo list. Each todo has a state (`todo`, `doing` or `done`).\n\n**Authentication.** All `/todos` endpoints need a JWT access token in the `Authorization: Bearer <token>` header. Get one with `POST /login` (demo account: username `student`, password `password123`), then click **Authorize** and paste the `accessToken`. Access tokens last 15 minutes; when one expires, call `POST /refresh` to get a new one. The refresh token (valid 7 days) lives in an HTTP-only cookie that the browser sends automatically. `POST /logout` invalidates it.\n\n**Rate limiting.** Each client may send 100 requests per minute, and at most 10 per minute to `/login` and `/refresh`. Over the limit the API answers `429` with a `Retry-After` header.\n\nData is kept in memory and is reset when the server restarts. `GET /todos` can return JSON (default) or CSV, depending on the `Accept` header."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Local development server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "General",
+      "description": "Service information"
+    },
+    {
+      "name": "Auth",
+      "description": "Log in, renew the access token, log out"
+    },
+    {
+      "name": "Todos",
+      "description": "Operations on todo items (access token required)"
+    }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "tags": [
+          "General"
+        ],
+        "summary": "API index",
+        "operationId": "getIndex",
+        "security": [],
+        "description": "Public. Returns the name, version and the location of the documentation.",
+        "responses": {
+          "200": {
+            "description": "Service information",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "example": "Todo API"
+                    },
+                    "version": {
+                      "type": "string",
+                      "example": "1.0.0"
+                    },
+                    "documentation": {
+                      "type": "string",
+                      "example": "/doc"
+                    },
+                    "endpoints": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Log in",
+        "operationId": "login",
+        "security": [],
+        "description": "Checks the username and password. Returns a short-lived access token in the body and sets the refresh token as an HTTP-only cookie (`refreshToken`, 7 days). Limited to 10 requests per minute.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              },
+              "example": {
+                "username": "student",
+                "password": "password123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Logged in",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SetRefreshCookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Wrong username or password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "Unauthorized",
+                  "message": "Invalid username or password"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get a new access token",
+        "operationId": "refreshToken",
+        "security": [],
+        "description": "Uses the `refreshToken` cookie (set by `/login`) to issue a new access token. The refresh token is rotated: a new cookie is set and the old token stops working. No request body. Limited to 10 requests per minute.",
+        "responses": {
+          "200": {
+            "description": "New access token (and a new refresh cookie)",
+            "headers": {
+              "Set-Cookie": {
+                "$ref": "#/components/headers/SetRefreshCookie"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The refresh cookie is missing, expired, invalid or already used (the cookie is cleared)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": "Unauthorized",
+                  "message": "Invalid or expired refresh token"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Log out",
+        "operationId": "logout",
+        "security": [],
+        "description": "Invalidates the refresh token and clears the cookie. Always answers 204, also when nobody was logged in. An already issued access token stays valid until it expires (15 minutes at most).",
+        "responses": {
+          "204": {
+            "description": "Logged out (no body)",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Clears the `refreshToken` cookie",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/todos": {
+      "get": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "List all todos",
+        "description": "Returns all todos, optionally filtered by state. The representation is chosen with the `Accept` header: `application/json` (default) or `text/csv`. Any other type gives `406`.",
+        "operationId": "listTodos",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Filter todos by state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of todos",
+            "headers": {
+              "Vary": {
+                "description": "Always `Accept`, because the body depends on the Accept header",
+                "schema": {
+                  "type": "string",
+                  "example": "Accept"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Todo"
+                  }
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "id,title,description,state,dueDate,createdAt,updatedAt\n3f0c5c1e-8f7a-4a43-9d57-0c3a1d9f2a11,Write API documentation,\"OpenAPI + README examples, with a comma\",done,2026-12-01,2026-11-25T16:00:00.000Z,2026-11-25T16:10:00.000Z"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "406": {
+            "$ref": "#/components/responses/NotAcceptable"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Create a todo",
+        "operationId": "createTodo",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTodo"
+              },
+              "example": {
+                "title": "Write API documentation",
+                "description": "OpenAPI + README examples",
+                "state": "todo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created todo",
+            "headers": {
+              "Location": {
+                "description": "URL of the new todo",
+                "schema": {
+                  "type": "string",
+                  "example": "/todos/3f0c5c1e-8f7a-4a43-9d57-0c3a1d9f2a11"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Todo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/todos/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "description": "Id of the todo",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "example": "3f0c5c1e-8f7a-4a43-9d57-0c3a1d9f2a11"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Get a single todo",
+        "operationId": "getTodo",
+        "responses": {
+          "200": {
+            "description": "The requested todo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Todo"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Update a todo",
+        "description": "Updates the given fields and leaves the others unchanged. At least one field is required. Optional fields can be cleared by sending `null`. Returns the complete todo.",
+        "operationId": "updateTodo",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTodo"
+              },
+              "example": {
+                "state": "doing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated todo with all its attributes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Todo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Update a todo (same as PUT)",
+        "description": "Behaves exactly like `PUT /todos/{id}`.",
+        "operationId": "patchTodo",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTodo"
+              },
+              "example": {
+                "state": "done"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated todo with all its attributes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Todo"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Todos"
+        ],
+        "summary": "Delete a todo",
+        "operationId": "deleteTodo",
+        "responses": {
+          "204": {
+            "description": "The todo was deleted (no body)"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "State": {
+        "type": "string",
+        "enum": [
+          "todo",
+          "doing",
+          "done"
+        ],
+        "description": "Progress state of a todo"
+      },
+      "Todo": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "state",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3f0c5c1e-8f7a-4a43-9d57-0c3a1d9f2a11"
+          },
+          "title": {
+            "type": "string",
+            "example": "Write API documentation"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "example": "OpenAPI + README examples"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "dueDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 date or date-time",
+            "example": "2026-12-01"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-25T16:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-25T16:00:00.000Z"
+          }
+        }
+      },
+      "NewTodo": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "dueDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 date (YYYY-MM-DD) or date-time",
+            "example": "2026-12-01"
+          }
+        }
+      },
+      "UpdateTodo": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "dueDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO 8601 date (YYYY-MM-DD) or date-time",
+            "example": "2026-12-01"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "Bad Request"
+          },
+          "message": {
+            "type": "string",
+            "example": "Validation failed"
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "state must be one of: todo, doing, done"
+            ]
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "student"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "example": "password123"
+          }
+        }
+      },
+      "TokenResponse": {
+        "type": "object",
+        "required": [
+          "accessToken",
+          "tokenType",
+          "expiresIn"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "JWT, send it as `Authorization: Bearer <accessToken>`"
+          },
+          "tokenType": {
+            "type": "string",
+            "example": "Bearer"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "description": "Lifetime in seconds",
+            "example": 900
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Invalid input: malformed JSON, missing or invalid fields, or an invalid `state` filter",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No todo exists with the given id",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "Not Found",
+              "message": "Todo with id \"1000\" not found"
+            }
+          }
+        }
+      },
+      "NotAcceptable": {
+        "description": "The Accept header allows neither `application/json` nor `text/csv`",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "UnsupportedMediaType": {
+        "description": "The request body must be sent as `application/json`",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The access token is missing, malformed, invalid or expired",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Explains why the token was rejected",
+            "schema": {
+              "type": "string",
+              "example": "Bearer error=\"invalid_token\", error_description=\"The access token expired\""
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "Unauthorized",
+              "message": "Access token has expired"
+            }
+          }
+        }
+      },
+      "TooManyRequests": {
+        "description": "Rate limit exceeded",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before trying again",
+            "schema": {
+              "type": "integer",
+              "example": 42
+            }
+          },
+          "RateLimit-Limit": {
+            "description": "Requests allowed per window",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "RateLimit-Remaining": {
+            "description": "Requests left in this window",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          "RateLimit-Reset": {
+            "description": "Seconds until the window resets",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": "Too Many Requests",
+              "message": "Too many requests. Try again in 42 seconds."
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Access token from `POST /login` (valid 15 minutes). Paste only the token, without the word `Bearer`."
+      }
+    },
+    "headers": {
+      "SetRefreshCookie": {
+        "description": "Sets the refresh token cookie: `refreshToken=<jwt>; Path=/; Max-Age=604800; HttpOnly; SameSite=Strict` (plus `Secure` in production).",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ]
+}
