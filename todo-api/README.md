@@ -328,18 +328,4 @@ All endpoints from the assignment are implemented (`POST`, `GET` list with `?sta
 - Persist data in a database (SQLite or MongoDB) instead of an array.
 - Add pagination and sorting to `GET /todos`.
 - Document the API with an OpenAPI/Swagger file.
-- Store users in a database with registration, give every todo an owner, and use a shared store (for example Redis) for refresh tokens and rate-limit counters so they survive restarts and work with several servers.
-
-## Submitting to Git
-
-The repository must be accessible to the teaching staff (Petri Laitinen and Jyri Kemppainen). A **public** repository needs nothing more. If it is private, add them under *Settings -> Collaborators -> Add people* using their GitHub usernames.
-
-
-```bash
-git init
-git add .
-git commit -m "Todo REST API with validation and tests"
-git branch -M main
-git remote add origin <your-repository-url>
-git push -u origin main
-```
+- Store users in a database with registration, give every todo an owner, and use a shared store (for example Redis) for refresh tokens and rate-limit counters so they survive restarts and work with several servers..
